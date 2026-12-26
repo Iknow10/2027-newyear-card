@@ -25,9 +25,11 @@
     padding:9px 15px;border-radius:999px;background:rgba(18,22,48,.38);
     border:1px solid rgba(170,195,255,.28);backdrop-filter:blur(6px);white-space:nowrap}
   #countdown b{color:#ffe9a8;font-weight:600}
-  #musicBtn{width:42px;height:42px;flex:none;border-radius:50%;font-size:17px;color:#dbe6ff;
-    background:rgba(20,30,70,.4);border:1px solid rgba(170,195,255,.35);backdrop-filter:blur(6px)}
-  #musicBtn.on{color:#ffe9a8;border-color:rgba(255,220,140,.65);box-shadow:0 0 16px rgba(255,210,110,.4)}
+  #topRight{display:flex;gap:10px;flex:none}
+  #musicBtn,#gyroBtn{width:42px;height:42px;flex:none;border-radius:50%;font-size:17px;color:#dbe6ff;
+    background:rgba(20,30,70,.4);border:1px solid rgba(170,195,255,.35);backdrop-filter:blur(6px);
+    display:grid;place-items:center}
+  #musicBtn.on,#gyroBtn.on{color:#ffe9a8;border-color:rgba(255,220,140,.65);box-shadow:0 0 16px rgba(255,210,110,.4)}
 
   #blessing{position:absolute;left:0;right:0;z-index:5;text-align:center;pointer-events:none;
     padding:16px 24px 8px;
@@ -92,11 +94,16 @@
 <body>
 <div id="scene">
   <canvas id="cv"></canvas>
-  <div class="vignette"></div>
+  <div class="vignette" id="vignette"></div>
 
   <div id="topbar">
     <div id="countdown">距 2027 还有 <b>…</b></div>
-    <button id="musicBtn" aria-label="播放或暂停音乐">♪</button>
+    <div id="topRight">
+      <button id="gyroBtn" aria-label="让画面随手机方向转动" title="随手机转动">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="8" y="3.5" width="8" height="17" rx="2" transform="rotate(14 12 12)"/><path d="M3.5 9a9 9 0 0 1 3.2-3.4M20.5 15a9 9 0 0 1-3.2 3.4"/><path d="M6.9 2.8v3h-3M17.1 21.2v-3h3"/></svg>
+      </button>
+      <button id="musicBtn" aria-label="播放或暂停音乐">♪</button>
+    </div>
   </div>
 
   <div id="blessing">
@@ -106,7 +113,7 @@
     <div class="from">— Илья</div>
   </div>
 
-  <div id="hint">点一下天空放烟花 · 拖动看光影</div>
+  <div id="hint">倾斜手机，画面会跟着动 · 点天空放烟花</div>
 
   <div id="controls">
     <button class="pill solid" id="volleyBtn">放一簇烟花</button>
@@ -136,7 +143,7 @@
   "use strict";
   var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   var cv = document.getElementById("cv"), ctx = cv.getContext("2d");
-  var W=0,H=0,DPR=1, tiltX=0, tiltY=0, targetTiltX=0, targetTiltY=0;
+  var W=0,H=0,DPR=1, tiltX=0, tiltY=0, targetTiltX=0, targetTiltY=0, lastGyroMove=0;
 
   /* ---------- 祝福文案 ---------- */
   var PRESETS = {
@@ -145,6 +152,7 @@
     elder: "岁序更替，华章日新。\n愿您松柏长青、福寿绵长，\n新的一年吃得香、睡得稳，\n儿孙绕膝，笑声满堂。"
   };
   var blessingEl = document.getElementById("blessing");
+  var vignetteEl = document.getElementById("vignette");
   var forLine = document.getElementById("forLine");
   var linesEl = document.getElementById("lines");
 
@@ -283,8 +291,10 @@
   function frame(now){
     requestAnimationFrame(frame);
     t += 0.016;
-    tiltX += (targetTiltX-tiltX)*0.05;
-    tiltY += (targetTiltY-tiltY)*0.05;
+    tiltX += (targetTiltX-tiltX)*0.07;
+    tiltY += (targetTiltY-tiltY)*0.07;
+    blessingEl.style.transform = "translate3d("+(tiltX*-9)+"px,"+(tiltY*-6)+"px,0)";
+    vignetteEl.style.transform = "translate3d("+(tiltX*16)+"px,"+(tiltY*11)+"px,0) scale(1.07)";
     ctx.clearRect(0,0,W,H);
 
     // 星空
@@ -294,7 +304,7 @@
       ctx.globalAlpha = a*0.8;
       ctx.fillStyle = "#dfe9ff";
       ctx.beginPath();
-      ctx.arc(s.x + tiltX*22*s.depth, s.y + tiltY*16*s.depth, s.r, 0, 6.283);
+      ctx.arc(s.x + tiltX*30*s.depth, s.y + tiltY*20*s.depth, s.r, 0, 6.283);
       ctx.fill();
     }
     ctx.globalAlpha = 1;
@@ -329,8 +339,8 @@
     var breathe = reduced ? 0 : Math.sin(t*0.8)*4;
     for(var j=0;j<particles.length;j++){
       var q = particles[j];
-      var gx = q.hx + tiltX*30*q.depth;
-      var gy = q.hy + tiltY*20*q.depth + breathe*q.depth;
+      var gx = q.hx + tiltX*46*q.depth;
+      var gy = q.hy + tiltY*32*q.depth + breathe*q.depth;
       q.vx += (gx-q.x)*0.042; q.vy += (gy-q.y)*0.042;
       q.vx *= 0.84; q.vy *= 0.84;
       q.x += q.vx; q.y += q.vy;
@@ -346,12 +356,20 @@
   /* ---------- 交互 ---------- */
   var scene = document.getElementById("scene");
   var hint = document.getElementById("hint");
+  var hintTimer = null;
+  function showHint(msg, ms){
+    if(msg) hint.textContent = msg;
+    hint.classList.remove("fade");
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(function(){ hint.classList.add("fade"); }, ms || 4200);
+  }
   var downX=0, downY=0, downT=0, dragging=false;
   scene.addEventListener("pointerdown", function(e){
     if(e.target.closest("button") || e.target.closest("#maker")) return;
     downX=e.clientX; downY=e.clientY; downT=Date.now(); dragging=true;
   });
   scene.addEventListener("pointermove", function(e){
+    if(Date.now() - lastGyroMove < 2500) return;
     targetTiltX = (e.clientX/W - 0.5)*2;
     targetTiltY = (e.clientY/H - 0.5)*2;
   });
@@ -378,7 +396,62 @@
   document.getElementById("volleyBtn").addEventListener("click", function(){
     volley(); hint.classList.add("fade");
   });
-  setTimeout(function(){ hint.classList.add("fade"); }, 9000);
+  showHint(null, 9000);
+
+  /* ---------- 随手机方向转动（陀螺仪视差） ---------- */
+  var gyroBtn = document.getElementById("gyroBtn");
+  var gyroActive = false, gyroBase = null;
+  function clamp1(v){ return Math.max(-1, Math.min(1, v)); }
+  function onOrient(e){
+    if(e.gamma === null || e.beta === null || e.gamma === undefined) return;
+    var angle = (window.screen && screen.orientation && screen.orientation.angle) || window.orientation || 0;
+    var x, y;
+    if(angle === 90){ x = e.beta; y = -e.gamma; }
+    else if(angle === -90 || angle === 270){ x = -e.beta; y = e.gamma; }
+    else if(angle === 180){ x = -e.gamma; y = -e.beta; }
+    else { x = e.gamma; y = e.beta; }
+    if(x === 0 && y === 0) return;
+    if(!gyroBase) gyroBase = {x:x, y:y};
+    var dx = x - gyroBase.x, dy = y - gyroBase.y;
+    if(Math.abs(dx) > 70 || Math.abs(dy) > 70){ gyroBase = {x:x, y:y}; dx = 0; dy = 0; }
+    targetTiltX = clamp1(dx/24);
+    targetTiltY = clamp1(dy/24);
+    if(Math.abs(dx) > 2 || Math.abs(dy) > 2) lastGyroMove = Date.now();
+    if(!gyroActive){ gyroActive = true; gyroBtn.classList.add("on"); }
+  }
+  function enableGyro(){
+    if(typeof DeviceOrientationEvent !== "undefined" &&
+       typeof DeviceOrientationEvent.requestPermission === "function"){
+      DeviceOrientationEvent.requestPermission().then(function(r){
+        if(r === "granted"){
+          window.addEventListener("deviceorientation", onOrient);
+          showHint("倾斜手机，画面会跟着动", 4200);
+        } else {
+          showHint("没开启倾斜，也可以拖动看光影", 4200);
+        }
+      }).catch(function(){ showHint("没开启倾斜，也可以拖动看光影", 4200); });
+    } else if(typeof DeviceOrientationEvent !== "undefined"){
+      window.addEventListener("deviceorientation", onOrient);
+      showHint("倾斜手机，画面会跟着动", 4200);
+    } else {
+      showHint("这台设备不支持倾斜，拖动看光影", 4200);
+    }
+  }
+  if(reduced){
+    gyroBtn.style.display = "none";
+  } else {
+    gyroBtn.addEventListener("click", function(){
+      if(gyroActive){ gyroBase = null; showHint("已按现在的姿势居中", 2600); }
+      else enableGyro();
+    });
+    if(typeof DeviceOrientationEvent !== "undefined" &&
+       typeof DeviceOrientationEvent.requestPermission === "function"){
+      hint.textContent = "点右上角按钮，画面随手机转动";
+      showHint(null, 9000);
+    } else if(typeof DeviceOrientationEvent !== "undefined"){
+      window.addEventListener("deviceorientation", onOrient);
+    }
+  }
 
   /* ---------- 写祝福 ---------- */
   var maker = document.getElementById("maker");

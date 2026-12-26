@@ -26,10 +26,10 @@
     border:1px solid rgba(170,195,255,.28);backdrop-filter:blur(6px);white-space:nowrap}
   #countdown b{color:#ffe9a8;font-weight:600}
   #topRight{display:flex;gap:10px;flex:none}
-  #musicBtn,#gyroBtn{width:42px;height:42px;flex:none;border-radius:50%;font-size:17px;color:#dbe6ff;
+  #musicBtn{width:42px;height:42px;flex:none;border-radius:50%;font-size:17px;color:#dbe6ff;
     background:rgba(20,30,70,.4);border:1px solid rgba(170,195,255,.35);backdrop-filter:blur(6px);
     display:grid;place-items:center}
-  #musicBtn.on,#gyroBtn.on{color:#ffe9a8;border-color:rgba(255,220,140,.65);box-shadow:0 0 16px rgba(255,210,110,.4)}
+  #musicBtn.on{color:#ffe9a8;border-color:rgba(255,220,140,.65);box-shadow:0 0 16px rgba(255,210,110,.4)}
 
   #blessing{position:absolute;left:0;right:0;z-index:5;text-align:center;pointer-events:none;
     padding:16px 24px 8px;
@@ -99,9 +99,6 @@
   <div id="topbar">
     <div id="countdown">距 2027 还有 <b>…</b></div>
     <div id="topRight">
-      <button id="gyroBtn" aria-label="让画面随手机方向转动" title="随手机转动">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="8" y="3.5" width="8" height="17" rx="2" transform="rotate(14 12 12)"/><path d="M3.5 9a9 9 0 0 1 3.2-3.4M20.5 15a9 9 0 0 1-3.2 3.4"/><path d="M6.9 2.8v3h-3M17.1 21.2v-3h3"/></svg>
-      </button>
       <button id="musicBtn" aria-label="播放或暂停音乐">♪</button>
     </div>
   </div>
@@ -398,8 +395,7 @@
   });
   showHint(null, 9000);
 
-  /* ---------- 随手机方向转动（陀螺仪视差） ---------- */
-  var gyroBtn = document.getElementById("gyroBtn");
+  /* ---------- 随手机方向转动（陀螺仪视差，打开页面即自动启用） ---------- */
   var gyroActive = false, gyroBase = null;
   function clamp1(v){ return Math.max(-1, Math.min(1, v)); }
   function onOrient(e){
@@ -417,39 +413,46 @@
     targetTiltX = clamp1(dx/24);
     targetTiltY = clamp1(dy/24);
     if(Math.abs(dx) > 2 || Math.abs(dy) > 2) lastGyroMove = Date.now();
-    if(!gyroActive){ gyroActive = true; gyroBtn.classList.add("on"); }
+    gyroActive = true;
   }
-  function enableGyro(){
-    if(typeof DeviceOrientationEvent !== "undefined" &&
-       typeof DeviceOrientationEvent.requestPermission === "function"){
-      DeviceOrientationEvent.requestPermission().then(function(r){
-        if(r === "granted"){
-          window.addEventListener("deviceorientation", onOrient);
-          showHint("倾斜手机，画面会跟着动", 4200);
+  if(!reduced && typeof DeviceOrientationEvent !== "undefined"){
+    // 打开页面就开始监听：安卓等无需授权的设备，倾斜手机立刻生效，不用点任何按钮。
+    window.addEventListener("deviceorientation", onOrient);
+    var touchDevice = ("ontouchstart" in window) || (navigator.maxTouchPoints > 0);
+    if(touchDevice && typeof DeviceOrientationEvent.requestPermission === "function"){
+      // 苹果系统规定网页不能绕过它的授权框，且授权必须由一次触摸触发，页面自己点不了「同意」。
+      // 所以先在打开时自动试一次（此前已授权的可能直接生效、不弹窗）；
+      // 若系统要求触摸，用户第一次点屏幕任意处（点天空放烟花、点按钮都算）就自动弹出授权，
+      // 不用再找右上角按钮。点过一次「同意」后，本次打开期间一直随手机转动。
+      var gyroGranted = false, gyroAsking = false, gyroRefused = false;
+      var askGyro = function(fromTap){
+        if(gyroGranted || gyroAsking || (fromTap && gyroRefused)) return;
+        gyroAsking = true;
+        var p;
+        try{ p = DeviceOrientationEvent.requestPermission(); }
+        catch(err){ gyroAsking = false; return; }
+        if(p && typeof p.then === "function"){
+          p.then(function(r){
+            gyroAsking = false;
+            if(r === "granted"){
+              gyroGranted = true;
+              window.removeEventListener("deviceorientation", onOrient);
+              window.addEventListener("deviceorientation", onOrient);
+              showHint("倾斜手机，画面会跟着动", 3600);
+            } else if(fromTap){
+              gyroRefused = true;
+              showHint("没开启倾斜，也可以拖动看光影", 4200);
+            }
+          }).catch(function(){ gyroAsking = false; });
         } else {
-          showHint("没开启倾斜，也可以拖动看光影", 4200);
+          gyroAsking = false;
         }
-      }).catch(function(){ showHint("没开启倾斜，也可以拖动看光影", 4200); });
-    } else if(typeof DeviceOrientationEvent !== "undefined"){
-      window.addEventListener("deviceorientation", onOrient);
-      showHint("倾斜手机，画面会跟着动", 4200);
-    } else {
-      showHint("这台设备不支持倾斜，拖动看光影", 4200);
-    }
-  }
-  if(reduced){
-    gyroBtn.style.display = "none";
-  } else {
-    gyroBtn.addEventListener("click", function(){
-      if(gyroActive){ gyroBase = null; showHint("已按现在的姿势居中", 2600); }
-      else enableGyro();
-    });
-    if(typeof DeviceOrientationEvent !== "undefined" &&
-       typeof DeviceOrientationEvent.requestPermission === "function"){
-      hint.textContent = "点右上角按钮，画面随手机转动";
-      showHint(null, 9000);
-    } else if(typeof DeviceOrientationEvent !== "undefined"){
-      window.addEventListener("deviceorientation", onOrient);
+      };
+      askGyro(false);
+      var firstTap = function(){ askGyro(true); };
+      window.addEventListener("pointerup", firstTap);
+      window.addEventListener("touchend", firstTap);
+      window.addEventListener("click", firstTap);
     }
   }
 
